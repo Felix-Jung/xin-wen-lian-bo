@@ -298,7 +298,21 @@ const main = async () => {
 }
 
 main().catch(err => {
-	// 统一错误出口: 以非 0 退出码结束, 便于 GitHub Actions 识别失败
-	console.error('程序失败:', err.message || err);
+	// 当天内容尚未发布完属预期重试: 仅在 Worker 重试窗口内 (19:30-20:20,
+	// 最后一轮 20:20 除外) 且错误明确是内容未就绪时软退出, 避免前几轮
+	// 发失败邮件; 最后一轮仍失败、历史日期补数据、其他错误一律硬失败告警。
+	const msg = String(err.message || err);
+	const incomplete = /列表页不可用|未解析到任何新闻链接|详情页返回 ERROR|未抓取到任何有效新闻/.test(msg);
+	const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
+		timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
+		hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+	}).formatToParts(new Date()).map(p => [p.type, p.value]));
+	const todayShanghai = `${parts.year}${parts.month}${parts.day}`;
+	const minutes = Number(parts.hour) * 60 + Number(parts.minute);
+	if (DATE === todayShanghai && incomplete && minutes >= 19 * 60 + 30 && minutes < 20 * 60 + 20) {
+		console.warn('当天内容未就绪, 本轮软退出:', msg);
+		process.exit(0);
+	}
+	console.error('程序失败:', msg);
 	process.exit(1);
 });
